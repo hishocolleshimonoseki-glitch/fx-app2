@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FX PRO MANAGER</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  background:#121212;color:#fff;padding:20px;
+}
+.container{max-width:400px;margin:auto;}
+h1{text-align:center;margin-bottom:15px;}
+
+input,select,button{
+  width:100%;padding:12px;margin:5px 0;
+  border:none;border-radius:8px;font-size:16px;
+}
+
+input,select{background:#1C1C1E;color:#fff;}
+button{background:#0A84FF;color:#fff;font-weight:bold;}
+
+.result{
+  margin-top:15px;padding:15px;
+  background:#1C1C1E;border-radius:10px;text-align:center;
+}
+
+.profit{font-size:36px;font-weight:bold;}
+.gain{color:#00FF41;}
+.loss{color:#FF3B30;}
+.info{margin-top:5px;color:#aaa;}
+
+canvas{margin-top:15px;}
+
+.history{
+  margin-top:15px;
+  background:#1C1C1E;
+  padding:10px;
+  border-radius:10px;
+}
+
+.history-item{
+  margin:5px 0;
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<h1>FX PRO MANAGER</h1>
+
+<select id="type">
+<option value="buy">買い</option>
+<option value="sell">売り</option>
+</select>
+
+<select id="pair">
+<option value="eurusd">EUR/USD</option>
+<option value="usdjpy">USD/JPY</option>
+<option value="eurjpy">EUR/JPY</option>
+<option value="audusd">AUD/USD</option>
+</select>
+
+<input id="entry" placeholder="エントリー価格">
+<input id="exit" placeholder="決済価格">
+<input id="lots" value="0.1">
+<input id="rate" value="150">
+
+<button onclick="calc()">計算</button>
+<button onclick="clearData()" style="background:#FF3B30;">履歴リセット</button>
+
+<div class="result" id="result" style="display:none;">
+<div class="profit" id="profit">¥0</div>
+<div class="info" id="pips">0 pips</div>
+<div class="info" id="monthly">今月: ¥0</div>
+<div class="info" id="yearly">今年: ¥0</div>
+</div>
+
+<canvas id="chart" height="200"></canvas>
+
+<div class="history" id="history"></div>
+
+</div>
+
+<script>
+
+const LOT=100000;
+const KEY="fx_history";
+const JPY=['usdjpy','eurjpy'];
+
+// ===== 計算 =====
+function calc(){
+  let type=typeEl.value;
+  let pair=pairEl.value;
+
+  let entry=parseFloat(entryEl.value);
+  let exit=parseFloat(exitEl.value);
+  let lots=parseFloat(lotsEl.value);
+  let rate=parseFloat(rateEl.value);
+
+  if(!entry||!exit)return alert("入力してください");
+
+  let pip=JPY.includes(pair)?100:10000;
+
+  let pips=type==="buy"?(exit-entry)*pip:(entry-exit)*pip;
+
+  let profit=(pips/pip)*(lots*LOT);
+  if(!JPY.includes(pair)) profit*=rate;
+
+  profitEl.innerText="¥"+Math.round(profit).toLocaleString();
+  profitEl.className="profit "+(profit>=0?"gain":"loss");
+
+  pipsEl.innerText=Math.round(pips*10)/10+" pips";
+
+  save(profit);
+  updateAll();
+
+  result.style.display="block";
+}
+
+// ===== 保存 =====
+function save(p){
+  let h=JSON.parse(localStorage.getItem(KEY)||"[]");
+  h.push({date:new Date().toISOString(),profit:p});
+  localStorage.setItem(KEY,JSON.stringify(h));
+}
+
+// ===== 月次 =====
+function getMonth(){
+  let h=JSON.parse(localStorage.getItem(KEY)||"[]");
+  let m=new Date().toISOString().slice(0,7);
+  return h.filter(x=>x.date.startsWith(m))
+          .reduce((a,b)=>a+b.profit,0);
+}
+
+// ===== 年次 =====
+function getYear(){
+  let h=JSON.parse(localStorage.getItem(KEY)||"[]");
+  let y=new Date().getFullYear();
+  return h.filter(x=>new Date(x.date).getFullYear()==y)
+          .reduce((a,b)=>a+b.profit,0);
+}
+
+// ===== グラフ =====
+let chart;
+
+function drawChart(){
+  let h=JSON.parse(localStorage.getItem(KEY)||"[]");
+  let map={};
+
+  h.forEach(x=>{
+    let m=x.date.slice(0,7);
+    map[m]=(map[m]||0)+x.profit;
+  });
+
+  let labels=Object.keys(map).sort();
+  let data=labels.map(l=>map[l]);
+
+  if(chart) chart.destroy();
+
+  chart=new Chart(chartEl,{
+    type:"bar",
+    data:{
+      labels:labels,
+      datasets:[{
+        data:data,
+        backgroundColor:data.map(v=>v>=0?"#00FF41":"#FF3B30")
+      }]
+    },
+    options:{plugins:{legend:{display:false}}}
+  });
+}
+
+// ===== 履歴表示 =====
+function drawHistory(){
+  let h=JSON.parse(localStorage.getItem(KEY)||"[]");
+
+  let html="<h3>履歴</h3>";
+
+  h.slice().reverse().forEach(x=>{
+    let d=x.date.slice(0,10);
+    let p=Math.round(x.profit).toLocaleString();
+    let c=x.profit>=0?"#00FF41":"#FF3B30";
+
+    html+=`<div class="history-item" style="color:${c}">
+      ${d} : ¥${p}
+    </div>`;
+  });
+
+  historyEl.innerHTML=html;
+}
+
+// ===== 更新 =====
+function updateAll(){
+  let m=getMonth();
+  let y=getYear();
+
+  monthlyEl.innerText="今月: ¥"+Math.round(m).toLocaleString();
+  yearlyEl.innerText="今年: ¥"+Math.round(y).toLocaleString();
+
+  monthlyEl.style.color=m>=0?"#00FF41":"#FF3B30";
+  yearlyEl.style.color=y>=0?"#00FF41":"#FF3B30";
+
+  drawChart();
+  drawHistory();
+}
+
+// ===== 削除 =====
+function clearData(){
+  if(confirm("履歴を削除しますか？")){
+    localStorage.removeItem(KEY);
+    updateAll();
+    result.style.display="none";
+  }
+}
+
+// ===== 初期 =====
+const typeEl=type;
+const pairEl=pair;
+const entryEl=entry;
+const exitEl=exit;
+const lotsEl=lots;
+const rateEl=rate;
+const profitEl=profit;
+const pipsEl=pips;
+const monthlyEl=monthly;
+const yearlyEl=yearly;
+const chartEl=document.getElementById("chart");
+const historyEl=document.getElementById("history");
+const result=document.getElementById("result");
+
+updateAll();
+
+</script>
+</body>
+</html>
